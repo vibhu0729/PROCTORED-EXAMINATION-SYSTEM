@@ -1,0 +1,64 @@
+{
+  "session_start": "2026-04-27T11:15:22.972980",
+  "total_events": 50,
+  "persons": {
+    "1": {
+      "person_id": 1,
+      "cheating_count": 50,
+      "cheating_events": [
+        {
+          "timestamp": "2026-04-27T11:15:47.535445",
+          "reason": "Multiple persons detected (2)",
+          "screenshot": null
+        },
+        {
+          "timestamp": "2026-04-27T11:15:48.352159",
+          "reason": "Multiple persons detected (2)",
+          "screenshot": null
+        },
+        {
+          "timestamp": "2026-04-27T11:15:48.881285",
+          "reason": "Multiple persons detected (2)",
+          "screenshot": null
+        },
+        {
+          "timestamp": "2026-04-27T11:15:49.244578",
+          "reason": "Multiple persons detected (2)",
+          "screenshot": null
+        },
+        {
+          "timestamp": "2026-04-27T11:15:49.538487",
+          "reason": "Multiple persons detected (2)",
+          "screenshot": null
+        },
+        {
+          "timestamp": "2026-04-27T11:15:49.879774",
+          "reason": "Multiple persons detected (2)",
+          "screenshot": null
+        },
+        {
+          "timestamp": "2026-04-27T11:15:50.086630",
+          "reason": "Multiple persons detected (2)",
+          "screenshot": null
+        },
+        {
+          "timestamp": "2026-04-27T11:15:50.447634",
+          "reason": "Multiple persons detected (2)",
+          "screenshot": "P1_multi_20260427_111550.jpg"
+        },
+        {
+          "timestamp": "2026-04-27T11:15:50.758044",
+          "reason": "Multiple persons detected (2)",
+          "screenshot": null
+        },
+        {
+          "timestamp": "2026-04-27T11:15:51.238129",
+          "reason": "Multiple persons detected (2)",
+          "screenshot": null
+        }
+      ],
+      "first_seen": "2026-04-27T11:15:24.754289",
+      "active": true
+    }
+  }
+}

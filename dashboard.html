@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Proctor — Live Examination Monitor</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.6.1/socket.io.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@400;600;700&family=Orbitron:wght@700;900&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #07090f;
+    --surface: #0d1117;
+    --surface2: #131925;
+    --border: #1e2d40;
+    --accent: #00d4ff;
+    --accent2: #ff4d6d;
+    --warn: #ffa31a;
+    --ok: #00ff88;
+    --text: #c8d8e8;
+    --muted: #4a6070;
+    --grid: rgba(0,212,255,0.04);
+  }
+
+  html, body {
+    height: 100%; background: var(--bg);
+    color: var(--text); font-family: 'Rajdhani', sans-serif;
+    overflow: hidden;
+  }
+
+  /* Scanline overlay */
+  body::before {
+    content: '';
+    position: fixed; inset: 0; z-index: 999; pointer-events: none;
+    background: repeating-linear-gradient(0deg, transparent, transparent 2px,
+                rgba(0,0,0,0.07) 2px, rgba(0,0,0,0.07) 4px);
+  }
+
+  /* Grid pattern */
+  body::after {
+    content: '';
+    position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    background-image:
+      linear-gradient(var(--grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-size: 40px 40px;
+  }
+
+  #app {
+    position: relative; z-index: 1;
+    display: grid;
+    grid-template-rows: 58px 1fr;
+    grid-template-columns: 1fr 360px;
+    height: 100vh;
+    gap: 0;
+  }
+
+  /* ─── Header ─── */
+  header {
+    grid-column: 1 / -1;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 24px;
+    background: linear-gradient(90deg, #070c14, #0d1520, #070c14);
+    border-bottom: 1px solid var(--accent);
+    box-shadow: 0 0 30px rgba(0,212,255,0.15);
+  }
+
+  .logo {
+    display: flex; align-items: center; gap: 14px;
+  }
+  .logo-icon {
+    width: 34px; height: 34px;
+    border: 2px solid var(--accent);
+    border-radius: 6px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 16px;
+    box-shadow: 0 0 12px var(--accent);
+    animation: pulse-border 2s ease-in-out infinite;
+  }
+  @keyframes pulse-border {
+    0%,100% { box-shadow: 0 0 8px var(--accent); }
+    50% { box-shadow: 0 0 20px var(--accent); }
+  }
+  .logo h1 {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 15px; letter-spacing: 3px;
+    color: var(--accent);
+    text-shadow: 0 0 20px var(--accent);
+  }
+  .logo span {
+    font-size: 11px; letter-spacing: 2px; color: var(--muted);
+    font-family: 'Share Tech Mono', monospace;
+  }
+
+  .header-right {
+    display: flex; align-items: center; gap: 20px;
+  }
+
+  #status-badge {
+    display: flex; align-items: center; gap: 8px;
+    padding: 6px 16px; border-radius: 20px;
+    font-size: 12px; font-weight: 700; letter-spacing: 2px;
+    font-family: 'Share Tech Mono', monospace;
+    border: 1px solid var(--muted); color: var(--muted);
+    transition: all 0.3s;
+  }
+  #status-badge.active {
+    border-color: var(--ok); color: var(--ok);
+    box-shadow: 0 0 15px rgba(0,255,136,0.2);
+  }
+  #status-badge.alert {
+    border-color: var(--accent2); color: var(--accent2);
+    box-shadow: 0 0 15px rgba(255,77,109,0.3);
+    animation: flash 0.8s ease-in-out infinite;
+  }
+  @keyframes flash { 0%,100% { opacity: 1; } 50% { opacity: 0.5; } }
+
+  .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: currentColor;
+    animation: blink 1.2s ease-in-out infinite;
+  }
+  @keyframes blink { 0%,100% { opacity: 1; } 50% { opacity: 0.2; } }
+
+  .btn {
+    padding: 8px 20px; border: none; border-radius: 6px;
+    font-family: 'Orbitron', sans-serif; font-size: 11px;
+    letter-spacing: 2px; cursor: pointer; font-weight: 700;
+    transition: all 0.2s;
+  }
+  .btn-start {
+    background: linear-gradient(135deg, #00ff88, #00c864);
+    color: #07090f;
+    box-shadow: 0 0 20px rgba(0,255,136,0.3);
+  }
+  .btn-start:hover { box-shadow: 0 0 30px rgba(0,255,136,0.6); transform: translateY(-1px); }
+
+  .btn-stop {
+    background: linear-gradient(135deg, #ff4d6d, #cc1f3d);
+    color: #fff;
+    box-shadow: 0 0 20px rgba(255,77,109,0.3);
+  }
+  .btn-stop:hover { box-shadow: 0 0 30px rgba(255,77,109,0.6); transform: translateY(-1px); }
+
+  #session-time {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 13px; color: var(--muted);
+  }
+
+  /* ─── Main View ─── */
+  #main-view {
+    position: relative; overflow: hidden;
+    background: #000;
+    border-right: 1px solid var(--border);
+  }
+
+  #video-stream {
+    width: 100%; height: 100%; object-fit: contain;
+    display: block;
+  }
+
+  #offline-screen {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 16px;
+    background: radial-gradient(ellipse at center, #0d1520 0%, #07090f 100%);
+  }
+  .offline-icon { font-size: 64px; opacity: 0.3; }
+  .offline-text {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 14px; letter-spacing: 4px; color: var(--muted);
+  }
+
+  /* Metric overlay on video */
+  #video-metrics {
+    position: absolute; top: 10px; left: 10px;
+    display: flex; gap: 10px; flex-wrap: wrap;
+  }
+  .vm-chip {
+    background: rgba(7,9,15,0.8);
+    border: 1px solid var(--border);
+    border-radius: 4px; padding: 4px 10px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px; color: var(--accent);
+    backdrop-filter: blur(4px);
+  }
+
+  /* ─── Right Panel ─── */
+  #right-panel {
+    display: flex; flex-direction: column;
+    background: var(--surface); overflow: hidden;
+  }
+
+  /* Stats cards */
+  #stats-grid {
+    display: grid; grid-template-columns: 1fr 1fr;
+    gap: 1px; background: var(--border);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .stat-card {
+    background: var(--surface);
+    padding: 14px 16px;
+  }
+  .stat-label {
+    font-size: 10px; letter-spacing: 2px; color: var(--muted);
+    font-family: 'Share Tech Mono', monospace; margin-bottom: 4px;
+  }
+  .stat-value {
+    font-family: 'Orbitron', sans-serif; font-size: 24px;
+    font-weight: 900;
+    transition: all 0.3s;
+  }
+  .stat-value.red { color: var(--accent2); text-shadow: 0 0 15px rgba(255,77,109,0.5); }
+  .stat-value.cyan { color: var(--accent); text-shadow: 0 0 15px rgba(0,212,255,0.4); }
+  .stat-value.green { color: var(--ok); text-shadow: 0 0 15px rgba(0,255,136,0.4); }
+  .stat-value.warn { color: var(--warn); text-shadow: 0 0 15px rgba(255,163,26,0.4); }
+
+  /* Tabs */
+  .tab-bar {
+    display: flex; border-bottom: 1px solid var(--border);
+  }
+  .tab {
+    flex: 1; padding: 10px 0; text-align: center;
+    font-size: 11px; letter-spacing: 2px; font-weight: 700;
+    color: var(--muted); cursor: pointer;
+    border-bottom: 2px solid transparent;
+    transition: all 0.2s;
+    font-family: 'Share Tech Mono', monospace;
+  }
+  .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+  .tab:hover:not(.active) { color: var(--text); }
+
+  .tab-content { display: none; flex: 1; overflow-y: auto; }
+  .tab-content.active { display: flex; flex-direction: column; }
+
+  /* Custom scrollbar */
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: var(--surface); }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  /* Event Feed */
+  #event-feed { padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+
+  .event-card {
+    background: var(--surface2); border-radius: 6px;
+    border-left: 3px solid var(--accent2);
+    padding: 10px 12px;
+    animation: slideIn 0.3s ease-out;
+  }
+  @keyframes slideIn {
+    from { opacity: 0; transform: translateX(20px); }
+    to   { opacity: 1; transform: translateX(0); }
+  }
+  .event-card.phone  { border-left-color: var(--warn); }
+  .event-card.multi  { border-left-color: #ff00ff; }
+  .event-card.face   { border-left-color: var(--accent2); }
+
+  .event-reason {
+    font-size: 13px; font-weight: 700; color: var(--text);
+    margin-bottom: 4px;
+  }
+  .event-meta {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px; color: var(--muted);
+    display: flex; justify-content: space-between;
+  }
+
+  .no-events {
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    flex: 1; gap: 12px; color: var(--muted);
+    font-family: 'Share Tech Mono', monospace; font-size: 12px;
+  }
+  .no-events-icon { font-size: 40px; opacity: 0.3; }
+
+  /* Person List */
+  #person-list { padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+
+  .person-card {
+    background: var(--surface2); border-radius: 8px;
+    border: 1px solid var(--border); padding: 12px 14px;
+  }
+  .person-header {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 8px;
+  }
+  .person-id {
+    font-family: 'Orbitron', sans-serif; font-size: 13px; color: var(--accent);
+  }
+  .person-cheat-count {
+    font-family: 'Orbitron', sans-serif; font-size: 20px;
+    font-weight: 900; color: var(--accent2);
+  }
+  .person-events {
+    font-size: 11px; color: var(--muted);
+    font-family: 'Share Tech Mono', monospace;
+  }
+
+  /* Screenshots Tab */
+  #screenshot-grid {
+    padding: 8px;
+    display: grid; grid-template-columns: 1fr 1fr;
+    gap: 6px; align-content: start;
+  }
+
+  .ss-thumb {
+    border-radius: 6px; overflow: hidden;
+    border: 1px solid var(--border);
+    cursor: pointer; transition: all 0.2s;
+    position: relative;
+  }
+  .ss-thumb:hover {
+    border-color: var(--accent);
+    box-shadow: 0 0 10px rgba(0,212,255,0.3);
+    transform: scale(1.02);
+  }
+  .ss-thumb img { width: 100%; display: block; }
+  .ss-label {
+    position: absolute; bottom: 0; left: 0; right: 0;
+    background: rgba(0,0,0,0.8); font-size: 9px;
+    font-family: 'Share Tech Mono', monospace;
+    color: var(--accent2); padding: 3px 5px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+
+  /* Lightbox */
+  #lightbox {
+    display: none; position: fixed; inset: 0; z-index: 9999;
+    background: rgba(0,0,0,0.9); align-items: center; justify-content: center;
+  }
+  #lightbox.open { display: flex; }
+  #lightbox img { max-width: 90vw; max-height: 85vh; border-radius: 8px; }
+  #lightbox-close {
+    position: absolute; top: 20px; right: 24px;
+    font-size: 28px; color: #fff; cursor: pointer;
+    font-family: 'Orbitron', sans-serif;
+  }
+
+  /* Alert toast */
+  #alert-toast {
+    position: fixed; bottom: 20px; left: 50%;
+    transform: translateX(-50%) translateY(80px);
+    background: rgba(255,77,109,0.95); color: #fff;
+    padding: 12px 28px; border-radius: 8px;
+    font-family: 'Orbitron', sans-serif; font-size: 13px;
+    letter-spacing: 2px; z-index: 1000;
+    transition: transform 0.4s cubic-bezier(.175,.885,.32,1.275);
+    box-shadow: 0 0 30px rgba(255,77,109,0.5);
+  }
+  #alert-toast.show { transform: translateX(-50%) translateY(0); }
+
+  /* Glow animation for cheating count */
+  @keyframes countFlash {
+    0%   { transform: scale(1); }
+    50%  { transform: scale(1.4); color: #ff0040; }
+    100% { transform: scale(1); }
+  }
+  .count-flash { animation: countFlash 0.5s ease-in-out; }
+</style>
+</head>
+<body>
+
+<div id="app">
+  <!-- ─── Header ─── -->
+  <header>
+    <div class="logo">
+      <div class="logo-icon">🎯</div>
+      <div>
+        <h1>AI PROCTOR</h1>
+        <span>EXAMINATION INTEGRITY SYSTEM v2.0</span>
+      </div>
+    </div>
+    <div class="header-right">
+      <span id="session-time">SESSION: --:--:--</span>
+      <div id="status-badge"><div class="dot"></div><span id="status-text">OFFLINE</span></div>
+      <button class="btn btn-start" id="btn-start" onclick="startProctor()">▶ START</button>
+      <button class="btn btn-stop" id="btn-stop" onclick="stopProctor()" style="display:none">■ STOP</button>
+    </div>
+  </header>
+
+  <!-- ─── Video Feed ─── -->
+  <div id="main-view">
+    <div id="offline-screen">
+      <div class="offline-icon">📷</div>
+      <div class="offline-text">CAMERA OFFLINE — PRESS START TO BEGIN</div>
+    </div>
+    <img id="video-stream" src="" alt="Live Feed" style="display:none">
+    <div id="video-metrics">
+      <div class="vm-chip" id="fps-chip">FPS: —</div>
+      <div class="vm-chip" id="frame-chip">FRAMES: 0</div>
+    </div>
+  </div>
+
+  <!-- ─── Right Panel ─── -->
+  <div id="right-panel">
+    <!-- Stats -->
+    <div id="stats-grid">
+      <div class="stat-card">
+        <div class="stat-label">CHEATING EVENTS</div>
+        <div class="stat-value red" id="stat-total">0</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">PERSONS DETECTED</div>
+        <div class="stat-value cyan" id="stat-persons">0</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">FPS</div>
+        <div class="stat-value green" id="stat-fps">0</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">SCREENSHOTS</div>
+        <div class="stat-value warn" id="stat-ss">0</div>
+      </div>
+    </div>
+
+    <!-- Tabs -->
+    <div class="tab-bar">
+      <div class="tab active" onclick="switchTab('events', this)">EVENTS</div>
+      <div class="tab" onclick="switchTab('persons', this)">PERSONS</div>
+      <div class="tab" onclick="switchTab('screenshots', this)">CAPTURES</div>
+    </div>
+
+    <!-- Events Tab -->
+    <div class="tab-content active" id="tab-events">
+      <div id="event-feed">
+        <div class="no-events">
+          <div class="no-events-icon">✔</div>
+          <span>NO EVENTS RECORDED</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Persons Tab -->
+    <div class="tab-content" id="tab-persons">
+      <div id="person-list">
+        <div class="no-events">
+          <div class="no-events-icon">👤</div>
+          <span>NO PERSONS TRACKED</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Screenshots Tab -->
+    <div class="tab-content" id="tab-screenshots">
+      <div id="screenshot-grid"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Lightbox -->
+<div id="lightbox" onclick="closeLightbox()">
+  <span id="lightbox-close">✕</span>
+  <img id="lightbox-img" src="" alt="">
+</div>
+
+<!-- Alert Toast -->
+<div id="alert-toast" id="alert-toast"></div>
+
+<script>
+  const socket = io();
+  let sessionStartTime = null;
+  let sessionTimer = null;
+  let eventCount = 0;
+  let screenshotCount = 0;
+  const MAX_EVENTS_SHOWN = 50;
+
+  // ─── Socket Events ───────────────────────────────────────────
+  socket.on('connect', () => console.log('[WS] Connected'));
+
+  socket.on('stats_update', (data) => {
+    updateStats(data);
+  });
+
+  socket.on('cheating_event', (data) => {
+    addEventCard(data);
+    showToast(`⚠ ${data.reason}`);
+    if (data.screenshot) {
+      addScreenshot(data.screenshot, data.reason);
+    }
+    // Flash total count
+    const el = document.getElementById('stat-total');
+    el.classList.remove('count-flash');
+    void el.offsetWidth;
+    el.classList.add('count-flash');
+  });
+
+  // ─── Start / Stop ────────────────────────────────────────────
+  async function startProctor() {
+    await fetch('/api/start', { method: 'POST' });
+    document.getElementById('btn-start').style.display = 'none';
+    document.getElementById('btn-stop').style.display = '';
+    document.getElementById('offline-screen').style.display = 'none';
+    document.getElementById('video-stream').style.display = 'block';
+    document.getElementById('video-stream').src = '/video_feed?' + Date.now();
+
+    const badge = document.getElementById('status-badge');
+    badge.className = 'active';
+    document.getElementById('status-text').textContent = 'LIVE';
+
+    sessionStartTime = Date.now();
+    sessionTimer = setInterval(updateSessionTime, 1000);
+    refreshScreenshots();
+  }
+
+  async function stopProctor() {
+    await fetch('/api/stop', { method: 'POST' });
+    document.getElementById('btn-start').style.display = '';
+    document.getElementById('btn-stop').style.display = 'none';
+    document.getElementById('offline-screen').style.display = 'flex';
+    document.getElementById('video-stream').style.display = 'none';
+    document.getElementById('video-stream').src = '';
+
+    const badge = document.getElementById('status-badge');
+    badge.className = '';
+    document.getElementById('status-text').textContent = 'OFFLINE';
+
+    clearInterval(sessionTimer);
+    document.getElementById('session-time').textContent = 'SESSION: --:--:--';
+  }
+
+  // ─── UI Updates ──────────────────────────────────────────────
+  function updateStats(data) {
+    document.getElementById('stat-total').textContent = data.total_events || 0;
+    document.getElementById('stat-fps').textContent = data.fps || 0;
+    document.getElementById('stat-persons').textContent =
+      Object.keys(data.persons || {}).length;
+
+    document.getElementById('fps-chip').textContent = `FPS: ${data.fps || 0}`;
+    document.getElementById('frame-chip').textContent = `FRAMES: ${data.frame_count || 0}`;
+
+    updatePersonList(data.persons || {});
+
+    if (data.total_events > 0) {
+      document.getElementById('status-badge').className = 'alert';
+      document.getElementById('status-text').textContent = '⚠ ALERT';
+    }
+  }
+
+  function updatePersonList(persons) {
+    const container = document.getElementById('person-list');
+    const ids = Object.keys(persons);
+    if (ids.length === 0) return;
+
+    container.innerHTML = ids.map(pid => {
+      const p = persons[pid];
+      const lastEvents = (p.cheating_events || []).slice(-3)
+        .map(e => `<div>• ${e.reason}</div>`).join('');
+      return `<div class="person-card">
+        <div class="person-header">
+          <span class="person-id">PERSON #${pid}</span>
+          <span class="person-cheat-count">${p.cheating_count}</span>
+        </div>
+        <div class="person-events">${lastEvents || '<span style="color:var(--ok)">No events</span>'}</div>
+      </div>`;
+    }).join('');
+    document.getElementById('stat-persons').textContent = ids.length;
+  }
+
+  function addEventCard(data) {
+    const feed = document.getElementById('event-feed');
+    // Remove "no events" placeholder
+    const placeholder = feed.querySelector('.no-events');
+    if (placeholder) placeholder.remove();
+
+    const reason = data.reason || '';
+    let cls = 'event-card';
+    if (reason.toLowerCase().includes('phone') || reason.toLowerCase().includes('device')) cls += ' phone';
+    else if (reason.toLowerCase().includes('multiple')) cls += ' multi';
+    else cls += ' face';
+
+    const card = document.createElement('div');
+    card.className = cls;
+    const ts = new Date(data.timestamp).toLocaleTimeString();
+    card.innerHTML = `
+      <div class="event-reason">⚠ ${reason}</div>
+      <div class="event-meta">
+        <span>PERSON #${data.person_id}</span>
+        <span>${ts}</span>
+      </div>`;
+
+    feed.insertBefore(card, feed.firstChild);
+
+    // Trim to max
+    const cards = feed.querySelectorAll('.event-card');
+    if (cards.length > MAX_EVENTS_SHOWN) cards[cards.length - 1].remove();
+
+    eventCount++;
+    document.getElementById('stat-total').textContent = eventCount;
+  }
+
+  function addScreenshot(filename, reason) {
+    const grid = document.getElementById('screenshot-grid');
+    const thumb = document.createElement('div');
+    thumb.className = 'ss-thumb';
+    thumb.onclick = () => openLightbox(`/screenshots/${filename}`);
+    thumb.innerHTML = `
+      <img src="/screenshots/${filename}" alt="cheat" loading="lazy">
+      <div class="ss-label">${reason}</div>`;
+    grid.insertBefore(thumb, grid.firstChild);
+    screenshotCount++;
+    document.getElementById('stat-ss').textContent = screenshotCount;
+  }
+
+  async function refreshScreenshots() {
+    const resp = await fetch('/api/screenshots');
+    const data = await resp.json();
+    const grid = document.getElementById('screenshot-grid');
+    grid.innerHTML = '';
+    data.screenshots.forEach(f => {
+      const reason = f.split('_').slice(1, -2).join(' ');
+      const thumb = document.createElement('div');
+      thumb.className = 'ss-thumb';
+      thumb.onclick = () => openLightbox(`/screenshots/${f}`);
+      thumb.innerHTML = `<img src="/screenshots/${f}" alt="cheat" loading="lazy"><div class="ss-label">${reason}</div>`;
+      grid.appendChild(thumb);
+    });
+    screenshotCount = data.screenshots.length;
+    document.getElementById('stat-ss').textContent = screenshotCount;
+  }
+
+  function updateSessionTime() {
+    if (!sessionStartTime) return;
+    const elapsed = Math.floor((Date.now() - sessionStartTime) / 1000);
+    const h = String(Math.floor(elapsed / 3600)).padStart(2, '0');
+    const m = String(Math.floor((elapsed % 3600) / 60)).padStart(2, '0');
+    const s = String(elapsed % 60).padStart(2, '0');
+    document.getElementById('session-time').textContent = `SESSION: ${h}:${m}:${s}`;
+  }
+
+  // ─── Tabs ─────────────────────────────────────────────────────
+  function switchTab(name, el) {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+    el.classList.add('active');
+    document.getElementById(`tab-${name}`).classList.add('active');
+    if (name === 'screenshots') refreshScreenshots();
+  }
+
+  // ─── Lightbox ────────────────────────────────────────────────
+  function openLightbox(src) {
+    document.getElementById('lightbox-img').src = src;
+    document.getElementById('lightbox').classList.add('open');
+  }
+  function closeLightbox() {
+    document.getElementById('lightbox').classList.remove('open');
+  }
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeLightbox(); });
+
+  // ─── Toast ───────────────────────────────────────────────────
+  let toastTimer;
+  function showToast(msg) {
+    const t = document.getElementById('alert-toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('show'), 3500);
+  }
+
+  // ─── Poll Stats Periodically ─────────────────────────────────
+  setInterval(async () => {
+    try {
+      const resp = await fetch('/api/stats');
+      const data = await resp.json();
+      if (data.is_running) updateStats(data);
+    } catch (_) {}
+  }, 3000);
+</script>
+</body>
+</html>
